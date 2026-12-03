@@ -18,6 +18,10 @@
 #   - bare keys with no modifier      "PRINT → Screenshot"
 #   - mouse in two spellings          "LEFT MOUSE BUTTON", "mouse_down"
 #   - keys containing spaces          "LEFT MOUSE BUTTON"
+#   - the grave key printed as "~"    "SUPER + ~" (hl.bind wants "grave")
+#   - two keys glued with a slash     "SUPER SHIFT + Q / XF86Calculator"
+#     The slash joins a modified chord to a different binding. Only the key
+#     before the slash belongs to these modifiers.
 #
 # Filtering rules, each because the raw data violates it:
 #   - drop entries with no modifier   (bare media keys: no recall value)
@@ -71,7 +75,11 @@ printf '%s\n' "$raw" | jq -Rn '
     | ($parts[0] | split(" ")
         | map(select(. == "SUPER" or . == "CTRL" or . == "SHIFT" or . == "ALT")))
                              as $mods
-    | ($parts[-1] | trim)    as $key
+    | ($parts[-1] | trim)    as $rawkey
+    # "~" is how the menu prints grave. "Q / XF86Calculator" is two bindings
+    # printed as one line; the key after the slash does not share these mods.
+    | (if ($rawkey | test(" / ")) then ($rawkey | split(" / ")[0]) else $rawkey end) as $key1
+    | (if $key1 == "~" then "grave" else $key1 end) as $key
     | select(($mods | length) > 0)
     | select($description != "")
     # Mouse in both spellings the data uses.

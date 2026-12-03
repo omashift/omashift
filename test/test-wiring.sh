@@ -1385,7 +1385,7 @@ has_in "and neither do the others"         "$Q" "case Qt.Key_Shift: case Qt.Key_
 # un-focusable, so Exclusive focus was requested and silently declined and Escape
 # never arrived. The mask has to lift exactly where focus is wanted.
 has_in "the input mask lifts where focus is wanted" "$Q" \
-  "mask: (surface.visible && surface.endScreen) ? null : passThrough"
+  "mask: surface.wantsKeys ? null : passThrough"
 assert_eq "the mask is never unconditional" 0 "$(grep -c '^    mask: Region {' "$Q")"
 
 # The whole condition lives in one named property now, so both the layer's

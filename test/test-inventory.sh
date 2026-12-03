@@ -69,6 +69,17 @@ assert_eq "three-modifier order is SUPER, ALT, SHIFT" "SUPER + ALT + SHIFT + B" 
   "$(jq -r '[.[] | select(.modmask == 73) | .combo] | first' <<<"$OUT")"
 assert_eq "no combo has a trailing or doubled separator" 0 \
   "$(jq '[.[] | select(.combo | test("\\+\\s*$|\\+\\s*\\+"))] | length' <<<"$OUT")"
+# REGRESSION: the menu prints grave as "~", and hl.bind rejects that glyph.
+# The same printer glues a second key on with " / ". Either form aborts the
+# engine load, so neither may reach the question bank.
+assert_eq "REGRESSION: tilde is bound as grave" "SUPER + grave" \
+  "$(jq -r '.[] | select(.description == "Toggle Quake console") | .combo' <<<"$OUT")"
+assert_eq "REGRESSION: shifted tilde is grave too" "SUPER + SHIFT + grave" \
+  "$(jq -r '.[] | select(.description == "Move window to Quake console") | .combo' <<<"$OUT")"
+assert_eq "REGRESSION: a slash-joined alternate keeps only the modified key" "SUPER + SHIFT + Q" \
+  "$(jq -r '.[] | select(.description == "Calculator" and .key == "Q" and (.modifiers | index("SHIFT"))) | .combo' <<<"$OUT")"
+assert_eq "REGRESSION: no combo contains a slash or a tilde" 0 \
+  "$(jq '[.[] | select(.key | test("/|~"))] | length' <<<"$OUT")"
 assert_eq "modmask agrees with the modifier list" 0 \
   "$(jq '[.[] | select(
         .modmask != ( (if (.modifiers | index("SHIFT")) then 1  else 0 end)

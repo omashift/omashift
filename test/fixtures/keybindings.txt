@@ -222,3 +222,6 @@ XF86TouchpadOn                      → Enable touchpad
 XF86TouchpadToggle                  → Toggle touchpad
 SUPER ALT + K                       → Tmux keybindings
 SUPER CTRL + K                      → Herdr keybindings
+SUPER SHIFT + ~                     → Move window to Quake console
+SUPER + ~                           → Toggle Quake console
+SUPER SHIFT + Q / XF86Calculator    → Calculator
