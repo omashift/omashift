@@ -153,6 +153,17 @@ PanelWindow {
         : WlrKeyboardFocus.None
     exclusionMode: ExclusionMode.Ignore
 
+    // The compositor grants this surface the keyboard after the item has
+    // already asked for focus, and that first ask is ignored. Retry until the
+    // item actually holds it. PanelWindow has no active-changed signal to
+    // hook, and asking once from onCompleted is too early.
+    Timer {
+        interval: 50
+        repeat: true
+        running: surface.wantsKeys && !keys.activeFocus
+        onTriggered: keys.forceActiveFocus()
+    }
+
     // Pointer pass-through, EXCEPT on the screens you are meant to dismiss.
     //
     // ASKING FOR KEYBOARD FOCUS IS NOT ENOUGH. During play the whole surface is
@@ -167,7 +178,12 @@ PanelWindow {
     // that also means the surface swallows clicks, which is correct there: it is
     // a fullscreen page whose only job is to go away, and a click dismisses it
     // too rather than being eaten for nothing.
-    mask: (surface.visible && surface.endScreen) ? null : passThrough
+    //
+    // The menu wants the keyboard too. Lifting the mask only for end screens
+    // left the welcome screen asking for exclusive focus with an empty input
+    // region, and the compositor declined it. Every key fell through to
+    // Hyprland, so Enter, Escape and the course keys did nothing.
+    mask: surface.wantsKeys ? null : passThrough
 
     property Region passThrough: Region {
         intersection: Intersection.Subtract
@@ -194,6 +210,7 @@ PanelWindow {
         // time". Asking explicitly closes the gap.
         onFocusChanged: if (focus) forceActiveFocus()
         Component.onCompleted: if (focus) forceActiveFocus()
+        Keys.priority: Keys.BeforeItem
         // Escape is handled in onPressed with everything else, NOT here.
         // Keys.onEscapePressed fires first and unconditionally, which meant the
         // cabinet's "go back to the menu" branch below could never run: Escape
@@ -496,8 +513,8 @@ PanelWindow {
     Rectangle {
         anchors.centerIn: parent
         width: parent.width
-        height: (view === "result" || view === "ready") ? 52 * u : 34 * u
-        visible: ["prompt", "result", "ready", "countdown", "released", "empty_course"]
+        height: view === "result" ? 52 * u : 34 * u
+        visible: ["prompt", "result", "countdown", "released", "empty_course"]
                  .indexOf(view) >= 0
         gradient: Gradient {
             GradientStop { position: 0.0; color: "transparent" }
@@ -701,65 +718,85 @@ PanelWindow {
     // keymap and render the menu. A blank wallpaper is indistinguishable from a
     // game that failed to start, which is a poor first impression from the one
     // screen every single launch goes through.
-    Column {
-        anchors.centerIn: parent
-        spacing: 3 * u
+    //
+    // Same panel over a light scrim as the ready screen: on the drawn sky, the
+    // bindings count and the patron mark sit straight over the yellow top of
+    // the sun and vanish without a dark surface behind them.
+    Rectangle {
+        anchors.fill: parent
         visible: view === "loaded"
+        color: Qt.rgba(0.11, 0.05, 0.12, surface.scene ? 0.35 : 0.45)
+    }
 
-        Wordmark {
-            ink: theme.gold
-            cell: 1.15 * u
-            anchors.horizontalCenter: parent.horizontalCenter
-        }
+    Rectangle {
+        anchors.centerIn: parent
+        visible: view === "loaded"
+        width: Math.min(parent.width * 0.84, Math.max(loadedCard.implicitWidth + 14 * u, 72 * u))
+        height: loadedCard.implicitHeight + 8 * u
+        radius: 2 * u
+        color: Qt.rgba(theme.ground.r, theme.ground.g, theme.ground.b, 0.92)
+        border.width: 2
+        border.color: Qt.rgba(theme.hills.r, theme.hills.g, theme.hills.b, 0.6)
 
-        Text {
-            text: (doc.bindings || 0) + " bindings in the bank"
-            color: theme.dust
-            font.pixelSize: 1.8 * u
-            font.letterSpacing: 2
-            opacity: 0.8
-            anchors.horizontalCenter: parent.horizontalCenter
-        }
+        Column {
+            id: loadedCard
+            anchors.centerIn: parent
+            spacing: 3 * u
 
-        // THE PATRON, ONCE, AS THE CAR ROLLS OUT.
-        //
-        // This screen and no other. It is up for about a second at launch and
-        // is replaced by the menu, which is what makes it livery rather than an
-        // advertisement: a sponsor mark on the car is expected, the same mark on
-        // the trophy you just won is not. It is deliberately absent from the
-        // results page, the Cabinet and the Logbook, which are the screens
-        // people screenshot and the ones that belong to the player.
-        //
-        // "Patron" and not "sponsored by". Four did not buy this placement, and
-        // the word that describes the relationship accurately is also the one
-        // this project already uses: the trophy names are homage to patrons of
-        // Omarchy, and this is the same register.
-        //
-        // The rule it obeys is the project's own, written when using the mark's
-        // four dots as the modifier HUD was rejected: a FUNCTIONAL element
-        // carrying a company mark is product placement rather than homage. This
-        // element does nothing.
-        Row {
-            spacing: 1.1 * u
-            anchors.horizontalCenter: parent.horizontalCenter
-            opacity: 0.55
+            Wordmark {
+                ink: theme.gold
+                cell: 1.15 * u
+                anchors.horizontalCenter: parent.horizontalCenter
+            }
 
             Text {
-                text: "patron"
-                color: theme.dust
-                font.pixelSize: 1.3 * u
-                font.letterSpacing: 3
-                anchors.verticalCenter: parent.verticalCenter
+                text: (doc.bindings || 0) + " bindings in the bank"
+                color: theme.text
+                font.pixelSize: 1.9 * u
+                font.letterSpacing: 2
+                anchors.horizontalCenter: parent.horizontalCenter
             }
-            FourMark {
-                size: 1.9 * u
-                anchors.verticalCenter: parent.verticalCenter
-            }
-            Text {
-                text: "Four"
-                color: theme.dust
-                font.pixelSize: 1.5 * u
-                anchors.verticalCenter: parent.verticalCenter
+
+            // THE PATRON, ONCE, AS THE CAR ROLLS OUT.
+            //
+            // This screen and no other. It is up for about a second at launch and
+            // is replaced by the menu, which is what makes it livery rather than an
+            // advertisement: a sponsor mark on the car is expected, the same mark on
+            // the trophy you just won is not. It is deliberately absent from the
+            // results page, the Cabinet and the Logbook, which are the screens
+            // people screenshot and the ones that belong to the player.
+            //
+            // "Patron" and not "sponsored by". Four did not buy this placement, and
+            // the word that describes the relationship accurately is also the one
+            // this project already uses: the trophy names are homage to patrons of
+            // Omarchy, and this is the same register.
+            //
+            // The rule it obeys is the project's own, written when using the mark's
+            // four dots as the modifier HUD was rejected: a FUNCTIONAL element
+            // carrying a company mark is product placement rather than homage. This
+            // element does nothing.
+            Row {
+                spacing: 1.1 * u
+                anchors.horizontalCenter: parent.horizontalCenter
+
+                Text {
+                    text: "patron"
+                    color: theme.dust
+                    font.pixelSize: 1.4 * u
+                    font.letterSpacing: 3
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                FourMark {
+                    size: 2.2 * u
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Text {
+                    text: "Four"
+                    color: theme.text
+                    font.pixelSize: 1.6 * u
+                    font.bold: true
+                    anchors.verticalCenter: parent.verticalCenter
+                }
             }
         }
     }
@@ -785,118 +822,129 @@ PanelWindow {
     }
 
     // --- ready --------------------------------------------------------------
-    // A scrim, the third screen to need one and for the same reason every time:
-    // the sky is at its brightest exactly where the text sits. The pace note has
-    // one, the cabinet has one, and the menu's footer was unreadable without it.
+    // A panel over a light scrim, matching the results page: the drawn sky puts
+    // the striped sun right behind the lower menu rows and the footer, so a
+    // full-screen scrim alone leaves the text washed out over the bright bands.
     Rectangle {
         anchors.fill: parent
         visible: view === "ready"
-        color: Qt.rgba(0.11, 0.05, 0.12, 0.62)
+        color: Qt.rgba(0.11, 0.05, 0.12, surface.scene ? 0.35 : 0.45)
     }
 
-    Column {
+    Rectangle {
         anchors.centerIn: parent
-        spacing: 20
         visible: view === "ready"
+        width: Math.min(parent.width * 0.84, Math.max(readyCard.implicitWidth + 14 * u, 72 * u))
+        height: readyCard.implicitHeight + 8 * u
+        radius: 2 * u
+        color: Qt.rgba(theme.ground.r, theme.ground.g, theme.ground.b, 0.92)
+        border.width: 2
+        border.color: Qt.rgba(theme.hills.r, theme.hills.g, theme.hills.b, 0.6)
 
-        // ATTRACT MODE. The front screen is the one place in the game where
-        // nothing is being timed and the player's own keybindings are still
-        // live, so it is the one place a logo can move without costing anyone
-        // anything. Generated from assets/make-logo.py, the same source as the
-        // wordmark on the launch page, because two drawings of one mark drift
-        // and the drift is invisible until they are side by side.
-        Wordmark {
-            ink: theme.gold
-            cell: 1.15 * u
-            anchors.horizontalCenter: parent.horizontalCenter
-        }
-        Text {
-            text: (doc.course || "") + "   ·   " + (doc.difficulty || "")
-                  + "   ·   " + (doc.notes || 0) + " pace notes"
-            color: theme.text; font.pixelSize: 2.3 * u
-            anchors.horizontalCenter: parent.horizontalCenter
-        }
-        // THE MENU. A game's front door should say what it accepts, and this one
-        // said "press the same key again" and nothing else: no way to the
-        // cabinet, no way to change anything, and no way out at all.
-        //
-        // Every key here is bare on purpose. The bank has no bare letters in it,
-        // and this screen holds the keyboard, so nothing collides.
-        Grid {
-            columns: 2
-            rowSpacing: 1.2 * u
-            columnSpacing: 2.5 * u
-            anchors.horizontalCenter: parent.horizontalCenter
+        Column {
+            id: readyCard
+            anchors.centerIn: parent
+            spacing: 2 * u
+
+            // ATTRACT MODE. The front screen is the one place in the game where
+            // nothing is being timed and the player's own keybindings are still
+            // live, so it is the one place a logo can move without costing anyone
+            // anything. Generated from assets/make-logo.py, the same source as the
+            // wordmark on the launch page, because two drawings of one mark drift
+            // and the drift is invisible until they are side by side.
+            Wordmark {
+                ink: theme.gold
+                cell: 1.15 * u
+                anchors.horizontalCenter: parent.horizontalCenter
+            }
+            Text {
+                text: (doc.course || "") + "   ·   " + (doc.difficulty || "")
+                      + "   ·   " + (doc.notes || 0) + " pace notes"
+                color: theme.text; font.pixelSize: 2.3 * u
+                anchors.horizontalCenter: parent.horizontalCenter
+            }
+            // THE MENU. A game's front door should say what it accepts, and this one
+            // said "press the same key again" and nothing else: no way to the
+            // cabinet, no way to change anything, and no way out at all.
+            //
+            // Every key here is bare on purpose. The bank has no bare letters in it,
+            // and this screen holds the keyboard, so nothing collides.
+            Grid {
+                columns: 2
+                rowSpacing: 1.2 * u
+                columnSpacing: 2.5 * u
+                anchors.horizontalCenter: parent.horizontalCenter
+
+                Text {
+                    text: "ENTER"; color: theme.gold
+                    font.pixelSize: 2.2 * u; font.bold: true
+                    horizontalAlignment: Text.AlignRight; width: 12 * u
+                }
+                Text { text: "start the stage"; color: theme.text; font.pixelSize: 2.2 * u }
+
+                Text {
+                    text: "C"; color: theme.apex
+                    font.pixelSize: 2.2 * u; font.bold: true
+                    horizontalAlignment: Text.AlignRight; width: 12 * u
+                }
+                Text {
+                    text: "course  ·  " + (doc.course || "all bindings")
+                    color: theme.text; font.pixelSize: 2.2 * u
+                }
+
+                Text {
+                    text: "\u2191 \u2193"; color: theme.apex
+                    font.pixelSize: 2.2 * u; font.bold: true
+                    horizontalAlignment: Text.AlignRight; width: 12 * u
+                }
+                Text {
+                    text: "pace notes  ·  " + (doc.notes || 0)
+                    color: theme.text; font.pixelSize: 2.2 * u
+                }
+
+                Text {
+                    text: "D"; color: theme.apex
+                    font.pixelSize: 2.2 * u; font.bold: true
+                    horizontalAlignment: Text.AlignRight; width: 12 * u
+                }
+                Text {
+                    text: "difficulty  ·  " + (doc.difficulty || "medium")
+                    color: theme.text; font.pixelSize: 2.2 * u
+                }
+
+                Text {
+                    text: "T"; color: theme.apex
+                    font.pixelSize: 2.2 * u; font.bold: true
+                    horizontalAlignment: Text.AlignRight; width: 12 * u
+                }
+                Text { text: "trophies"; color: theme.text; font.pixelSize: 2.2 * u }
+
+                Text {
+                    text: "S"; color: theme.apex
+                    font.pixelSize: 2.2 * u; font.bold: true
+                    horizontalAlignment: Text.AlignRight; width: 12 * u
+                }
+                // A key the menu answers to and does not list is a key nobody
+                // presses. The whole reason the menu exists is that the game had
+                // destinations you could only reach by knowing they were there.
+                Text { text: "stats"; color: theme.text; font.pixelSize: 2.2 * u }
+
+                Text {
+                    text: "ESC"; color: theme.accent
+                    font.pixelSize: 2.2 * u; font.bold: true
+                    horizontalAlignment: Text.AlignRight; width: 12 * u
+                }
+                Text { text: "leave"; color: theme.text; font.pixelSize: 2.2 * u }
+            }
 
             Text {
-                text: "ENTER"; color: theme.gold
-                font.pixelSize: 2.2 * u; font.bold: true
-                horizontalAlignment: Text.AlignRight; width: 12 * u
+                // The chord still launches from the desktop; it just cannot start a
+                // stage from here any more, because this screen holds the keyboard.
+                // ENTER replaces the second press, which is what buys the menu.
+                text: "this screen has the keyboard  ·  " + (doc.launch_key || "") + " opened it"
+                color: theme.dust; font.pixelSize: 1.6 * u
+                anchors.horizontalCenter: parent.horizontalCenter
             }
-            Text { text: "start the stage"; color: theme.text; font.pixelSize: 2.2 * u }
-
-            Text {
-                text: "C"; color: theme.apex
-                font.pixelSize: 2.2 * u; font.bold: true
-                horizontalAlignment: Text.AlignRight; width: 12 * u
-            }
-            Text {
-                text: "course  ·  " + (doc.course || "all bindings")
-                color: theme.text; font.pixelSize: 2.2 * u
-            }
-
-            Text {
-                text: "\u2191 \u2193"; color: theme.apex
-                font.pixelSize: 2.2 * u; font.bold: true
-                horizontalAlignment: Text.AlignRight; width: 12 * u
-            }
-            Text {
-                text: "pace notes  ·  " + (doc.notes || 0)
-                color: theme.text; font.pixelSize: 2.2 * u
-            }
-
-            Text {
-                text: "D"; color: theme.apex
-                font.pixelSize: 2.2 * u; font.bold: true
-                horizontalAlignment: Text.AlignRight; width: 12 * u
-            }
-            Text {
-                text: "difficulty  ·  " + (doc.difficulty || "medium")
-                color: theme.text; font.pixelSize: 2.2 * u
-            }
-
-            Text {
-                text: "T"; color: theme.apex
-                font.pixelSize: 2.2 * u; font.bold: true
-                horizontalAlignment: Text.AlignRight; width: 12 * u
-            }
-            Text { text: "trophies"; color: theme.text; font.pixelSize: 2.2 * u }
-
-            Text {
-                text: "S"; color: theme.apex
-                font.pixelSize: 2.2 * u; font.bold: true
-                horizontalAlignment: Text.AlignRight; width: 12 * u
-            }
-            // A key the menu answers to and does not list is a key nobody
-            // presses. The whole reason the menu exists is that the game had
-            // destinations you could only reach by knowing they were there.
-            Text { text: "stats"; color: theme.text; font.pixelSize: 2.2 * u }
-
-            Text {
-                text: "ESC"; color: theme.hot
-                font.pixelSize: 2.2 * u; font.bold: true
-                horizontalAlignment: Text.AlignRight; width: 12 * u
-            }
-            Text { text: "leave"; color: theme.text; font.pixelSize: 2.2 * u }
-        }
-
-        Text {
-            // The chord still launches from the desktop; it just cannot start a
-            // stage from here any more, because this screen holds the keyboard.
-            // ENTER replaces the second press, which is what buys the menu.
-            text: "this screen has the keyboard  ·  " + (doc.launch_key || "") + " opened it"
-            color: theme.dust; font.pixelSize: 1.5 * u; opacity: 0.7
-            anchors.horizontalCenter: parent.horizontalCenter
         }
     }
 

@@ -994,11 +994,23 @@ if not _G.omashift_submap_defined then
 
     -- One closure per candidate combo. Hyprland does the matching, so a wrong
     -- answer that is a real binding still lands here and can be named.
+    --
+    -- A key the menu can print and hl.bind cannot parse used to abort this
+    -- callback, which aborted the whole engine load. One bad chord must not
+    -- take the stage down. It is left out of the bank so it is never asked.
+    local kept = {}
     for _, entry in ipairs(inventory) do
       if entry.combo ~= RETIRE_KEY and entry.combo ~= SKIP_KEY then
-        hl.bind(entry.combo, function() _G.omashift_on_answer(entry.combo) end)
+        local combo = entry.combo
+        local ok = pcall(function()
+          hl.bind(combo, function() _G.omashift_on_answer(combo) end)
+        end)
+        if ok then kept[#kept + 1] = entry end
+      else
+        kept[#kept + 1] = entry
       end
     end
+    inventory = kept
   end)
 end
 
